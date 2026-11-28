@@ -11,6 +11,7 @@ export default function Navbar() {
     await sair();
     navigate('/login');
   };
+
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     `text-sm font-medium transition-colors ${
       isActive ? 'text-wine-primary' : 'text-text-secondary hover:text-text-main'
@@ -36,34 +37,36 @@ export default function Navbar() {
             <>
               <NavLink to="/" className={linkClass}>Início</NavLink>
               <NavLink to="/sobre" className={linkClass}>Sobre</NavLink>
-              <NavLink to="/contato" className={linkClass}>Contacto</NavLink>
+              <NavLink to="/contato" className={linkClass}>Contato</NavLink>
             </>
           )}
 
-              {/* Menu para Cliente Logado */}
-      {usuario?.papel === 'cliente' && (
-        <>
-          <NavLink to="/" className={linkClass}>Explorar Fotógrafos</NavLink>
-          <NavLink to="/painel-cliente" className={linkClass}>Meu Perfil</NavLink>
-          <NavLink to="/chat-ia" className={linkClass}>Chat com IA</NavLink>
-        </>
-      )}
+          {/* Menu para Cliente Logado */}
+          {usuario?.papel === 'cliente' && (
+            <>
+              <NavLink to="/" className={linkClass}>Explorar Fotógrafos</NavLink>
+              <NavLink to="/painel-cliente" className={linkClass}>Meu Perfil</NavLink>
+              <NavLink to="/chat-ia" className={linkClass}>Chat com IA</NavLink>
+            </>
+          )}
+
           {/* Menu para Fotografo */}
-{usuario?.papel === 'fotografo' && (
-  <>
-    <NavLink to="/painel-fotografo" className={linkClass}>Meu Painel</NavLink>
-    <NavLink to="/" className={linkClass}>Ver Catálogo</NavLink>
-    <NavLink to="/chat-ia" className={linkClass}>Chat com IA</NavLink>
-  </>
-)}
+          {usuario?.papel === 'fotografo' && (
+            <>
+              <NavLink to="/painel-fotografo" className={linkClass}>Meu Painel</NavLink>
+              <NavLink to="/chat-ia" className={linkClass}>Chat com IA</NavLink>
+            </>
+          )}
+
           {/* Menu Limpo para Administrador */}
-{usuario?.papel === 'admin' && (
-  <>
-    <NavLink to="/funcionalidades" className={linkClass}>Painel Geral</NavLink>
-    <NavLink to="/" className={linkClass}>Ver Catálogo</NavLink>
-    <NavLink to="/chat-ia" className={linkClass}>Chat com IA</NavLink>
-  </>
-)}
+          {usuario?.papel === 'admin' && (
+            <>
+              <NavLink to="/funcionalidades" className={linkClass}>Painel Geral</NavLink>
+              <NavLink to="/" className={linkClass}>Ver Catálogo</NavLink>
+              <NavLink to="/chat-ia" className={linkClass}>Chat com IA</NavLink>
+            </>
+          )}
+
           {/* Bloco de Login / Perfil */}
           {usuario ? (
             <div className="flex items-center gap-3 border-l border-border-custom pl-4">
@@ -105,32 +108,33 @@ export default function Navbar() {
             <>
               <NavLink to="/" onClick={() => setMenuAberto(false)} className={linkClass}>Início</NavLink>
               <NavLink to="/sobre" onClick={() => setMenuAberto(false)} className={linkClass}>Sobre</NavLink>
-              <NavLink to="/contato" onClick={() => setMenuAberto(false)} className={linkClass}>Contacto</NavLink>
+              <NavLink to="/contato" onClick={() => setMenuAberto(false)} className={linkClass}>Contato</NavLink>
             </>
           )}
 
           {usuario?.papel === 'cliente' && (
-  <>
-    <NavLink to="/" onClick={() => setMenuAberto(false)} className={linkClass}>Explorar Fotógrafos</NavLink>
-    <NavLink to="/painel-cliente" onClick={() => setMenuAberto(false)} className={linkClass}>Meu Perfil</NavLink>
-    <NavLink to="/chat-ia" onClick={() => setMenuAberto(false)} className={linkClass}>Chat com IA</NavLink>
-  </>
-)}
+            <>
+              <NavLink to="/" onClick={() => setMenuAberto(false)} className={linkClass}>Explorar Fotógrafos</NavLink>
+              <NavLink to="/painel-cliente" onClick={() => setMenuAberto(false)} className={linkClass}>Meu Perfil</NavLink>
+              <NavLink to="/chat-ia" onClick={() => setMenuAberto(false)} className={linkClass}>Chat com IA</NavLink>
+            </>
+          )}
 
-         {usuario?.papel === 'fotografo' && (
-  <>
-    <NavLink to="/painel-fotografo" onClick={() => setMenuAberto(false)} className={linkClass}>Meu Painel</NavLink>
-    <NavLink to="/" onClick={() => setMenuAberto(false)} className={linkClass}>Ver Catálogo</NavLink>
-    <NavLink to="/chat-ia" onClick={() => setMenuAberto(false)} className={linkClass}>Chat com IA</NavLink>
-  </>
-)}
+          {usuario?.papel === 'fotografo' && (
+            <>
+              <NavLink to="/painel-fotografo" onClick={() => setMenuAberto(false)} className={linkClass}>Meu Painel</NavLink>
+              <NavLink to="/chat-ia" onClick={() => setMenuAberto(false)} className={linkClass}>Chat com IA</NavLink>
+            </>
+          )}
+
           {usuario?.papel === 'admin' && (
-  <>
-    <NavLink to="/funcionalidades" onClick={() => setMenuAberto(false)} className={linkClass}>Painel Geral</NavLink>
-    <NavLink to="/" onClick={() => setMenuAberto(false)} className={linkClass}>Ver Catálogo</NavLink>
-    <NavLink to="/chat-ia" onClick={() => setMenuAberto(false)} className={linkClass}>Chat com IA</NavLink>
-  </>
-)}
+            <>
+              <NavLink to="/funcionalidades" onClick={() => setMenuAberto(false)} className={linkClass}>Painel Geral</NavLink>
+              <NavLink to="/" onClick={() => setMenuAberto(false)} className={linkClass}>Ver Catálogo</NavLink>
+              <NavLink to="/chat-ia" onClick={() => setMenuAberto(false)} className={linkClass}>Chat com IA</NavLink>
+            </>
+          )}
+
           {usuario ? (
             <div className="pt-2 border-t border-border-custom flex items-center justify-between">
               <div>

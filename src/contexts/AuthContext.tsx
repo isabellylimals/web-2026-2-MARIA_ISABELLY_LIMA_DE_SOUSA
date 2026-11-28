@@ -26,7 +26,7 @@ interface AuthContextValue {
   sair: () => Promise<void>;
 }
 
-const PERFIL_URL = 'https://6vm9dankfh.execute-api.us-east-1.amazonaws.com/perfil';
+const PERFIL_URL = 'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/profile';
 const PAPEIS: Papel[] = ['admin', 'fotografo', 'cliente'];
 
 const AuthContext = createContext<AuthContextValue | null>(null);

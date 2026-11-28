@@ -1,49 +1,96 @@
-import { useState, type FormEvent } from 'react';
+import { useState, useEffect, useMemo, type FormEvent } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
+import { fetchAuthSession } from 'aws-amplify/auth';
 
-const FOTOGRAFOS_DETALHES = [
-  {
-    id: 1,
-    nome: 'Lucas Andrade',
-    cidade: 'Pau dos Ferros - RN',
-    categoria: 'Casamentos',
-    preco: 'A partir de R$ 1.200',
-    bio: 'Atuo há mais de 8 anos registrando histórias de amor no Alto Oeste Potiguar. Meu foco é capturar emoções reais e espontâneas sem poses forçadas.',
-    trabalhos: [
-      'https://images.unsplash.com/photo-1537633552985-df8429e8048b?w=600&auto=format&fit=crop',
-      'https://images.unsplash.com/photo-1519741497674-611481863552?w=600&auto=format&fit=crop',
-      'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?w=600&auto=format&fit=crop'
-    ]
-  },
-  {
-    id: 2,
-    nome: 'Mariana Costa',
-    cidade: 'Mossoró - RN',
-    categoria: 'Aniversários',
-    preco: 'A partir de R$ 600',
-    bio: 'Especializada em festas infantis e registros de família. Eternizo os melhores momentos dos seus filhos.',
-    trabalhos: [
-      'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?w=600&auto=format&fit=crop',
-      'https://images.unsplash.com/photo-1530103862676-de8c9debad1d?w=600&auto=format&fit=crop'
-    ]
-  }
-];
+interface PastaExibicao {
+  id: string;
+  titulo: string;
+  descricao?: string;
+  fotos: string[];
+}
+
+interface FotografoDetalhe {
+  id: string;
+  email: string;
+  nome: string;
+  cidade: string;
+  categoria: string;
+  preco: string;
+  bio: string;
+  trabalhos: string[];
+  pastasPortfolio?: PastaExibicao[];
+}
 
 export default function Portfolio() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const fotografo = FOTOGRAFOS_DETALHES.find((f) => f.id === Number(id)) || FOTOGRAFOS_DETALHES[0];
+
+  const [fotografo, setFotografo] = useState<FotografoDetalhe | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [pastaSelecionada, setPastaSelecionada] = useState<string>('todas');
 
   const [modalAberto, setModalAberto] = useState(false);
   const [dataEvento, setDataEvento] = useState('');
   const [horario, setHorario] = useState('');
   const [local, setLocal] = useState('');
-  const [tipoEvento, setTipoEvento] = useState(fotografo.categoria);
+  const [tipoEvento, setTipoEvento] = useState('Casamentos');
   const [observacoes, setObservacoes] = useState('');
   const [mensagemSucesso, setMensagemSucesso] = useState(false);
 
   const sessaoStr = localStorage.getItem('usuarioLogado');
   const usuarioLogado = sessaoStr ? JSON.parse(sessaoStr) : null;
+
+  useEffect(() => {
+    const carregarFotografo = async () => {
+      try {
+        const resposta = await fetch(
+          'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/fotografos'
+        );
+        if (resposta.ok) {
+          const lista: FotografoDetalhe[] = await resposta.json();
+          const idDecodificado = id ? decodeURIComponent(id).toLowerCase() : '';
+          const encontrado =
+            lista.find(
+              (f) =>
+                f.id.toLowerCase() === idDecodificado ||
+                f.email.toLowerCase() === idDecodificado
+            ) ||
+            lista[0] ||
+            null;
+
+          setFotografo(encontrado);
+          setPastaSelecionada('todas');
+          if (encontrado?.categoria) {
+            setTipoEvento(encontrado.categoria);
+          }
+        }
+      } catch (erro) {
+        console.error('Erro ao carregar portfólio:', erro);
+      } finally {
+        setCarregando(false);
+      }
+    };
+
+    carregarFotografo();
+  }, [id]);
+
+  const pastasComFotos = useMemo(() => {
+    if (!fotografo || !Array.isArray(fotografo.pastasPortfolio)) return [];
+    return fotografo.pastasPortfolio.filter(
+      (p) => p && p.titulo && Array.isArray(p.fotos) && p.fotos.length > 0
+    );
+  }, [fotografo]);
+
+  const pastaAtual = useMemo(() => {
+    if (pastaSelecionada === 'todas') return null;
+    return pastasComFotos.find((p) => p.id === pastaSelecionada) || null;
+  }, [pastasComFotos, pastaSelecionada]);
+
+  const fotosExibidas = useMemo(() => {
+    if (!fotografo) return [];
+    if (pastaAtual) return pastaAtual.fotos;
+    return fotografo.trabalhos || [];
+  }, [fotografo, pastaAtual]);
 
   const handleAbrirModal = () => {
     if (!usuarioLogado) {
@@ -54,40 +101,85 @@ export default function Portfolio() {
     setModalAberto(true);
   };
 
-  const handleEnviarOrcamento = (e: FormEvent) => {
+  const handleEnviarOrcamento = async (e: FormEvent) => {
     e.preventDefault();
+    if (!fotografo) return;
 
-    const novoOrcamento = {
-      id: Date.now(),
-      fotografoId: fotografo.id,
-      fotografoNome: fotografo.nome,
-      clienteNome: usuarioLogado.nome,
-      clienteEmail: usuarioLogado.email,
-      tipoEvento,
-      dataEvento,
-      horario,
-      local,
-      observacoes,
-      status: 'Pendente',
-      dataSolicitacao: new Date().toLocaleDateString('pt-BR'),
-      valorProposto: null
-    };
+    try {
+      const sessao = await fetchAuthSession();
+      const token = sessao.tokens?.idToken?.toString();
 
-    const orcamentosAtuais = JSON.parse(localStorage.getItem('orcamentos_db') || '[]');
-    orcamentosAtuais.push(novoOrcamento);
-    localStorage.setItem('orcamentos_db', JSON.stringify(orcamentosAtuais));
+      if (!token) {
+        alert('Sua sessão expirou. Faça login novamente.');
+        navigate('/login');
+        return;
+      }
 
-    setMensagemSucesso(true);
-    setTimeout(() => {
-      setMensagemSucesso(false);
-      setModalAberto(false);
-      // Limpa campos
-      setDataEvento('');
-      setHorario('');
-      setLocal('');
-      setObservacoes('');
-    }, 2000);
+      const resposta = await fetch(
+        'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/orcamentos',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            fotografoId: fotografo.id,
+            fotografoNome: fotografo.nome,
+            fotografoEmail: fotografo.email,
+            clienteNome: usuarioLogado.nome,
+            tipoEvento,
+            dataEvento,
+            horario,
+            local,
+            observacoes,
+            dataSolicitacao: new Date().toLocaleDateString('pt-BR'),
+          }),
+        }
+      );
+
+      if (!resposta.ok) {
+        const erroDados = await resposta.json();
+        throw new Error(erroDados.message || 'Erro ao enviar solicitação.');
+      }
+
+      setMensagemSucesso(true);
+      setTimeout(() => {
+        setMensagemSucesso(false);
+        setModalAberto(false);
+        setDataEvento('');
+        setHorario('');
+        setLocal('');
+        setObservacoes('');
+      }, 2000);
+    } catch (erro) {
+      console.error('Erro ao solicitar orçamento:', erro);
+      alert(
+        erro instanceof Error
+          ? erro.message
+          : 'Não foi possível enviar o pedido de orçamento.'
+      );
+    }
   };
+
+  if (carregando) {
+    return (
+      <div className="max-w-5xl mx-auto px-6 py-16 text-center text-text-secondary">
+        Carregando portfólio do fotógrafo...
+      </div>
+    );
+  }
+
+  if (!fotografo) {
+    return (
+      <div className="max-w-5xl mx-auto px-6 py-16 text-center space-y-4">
+        <p className="text-text-secondary">Fotógrafo não encontrado.</p>
+        <Link to="/" className="text-xs text-wine-primary hover:underline inline-block">
+          Voltar ao Catálogo
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-5xl mx-auto px-6 py-10">
@@ -120,13 +212,54 @@ export default function Portfolio() {
         </button>
       </div>
 
-      <h2 className="text-xl font-semibold text-text-main mb-4">Galeria de Trabalhos</h2>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <h2 className="text-xl font-semibold text-text-main">Galeria de Trabalhos</h2>
+
+        {pastasComFotos.length > 0 && (
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setPastaSelecionada('todas')}
+              className={`shrink-0 text-xs px-3.5 py-1.5 rounded-full border transition-colors ${
+                pastaSelecionada === 'todas'
+                  ? 'bg-wine-primary text-bg-main border-wine-primary font-medium'
+                  : 'bg-bg-secondary text-text-secondary border-border-custom hover:text-text-main'
+              }`}
+            >
+              Todas ({fotografo.trabalhos.length})
+            </button>
+
+            {pastasComFotos.map((pasta) => {
+              const ativa = pastaSelecionada === pasta.id;
+              return (
+                <button
+                  key={pasta.id}
+                  type="button"
+                  onClick={() => setPastaSelecionada(pasta.id)}
+                  className={`shrink-0 text-xs px-3.5 py-1.5 rounded-full border transition-colors ${
+                    ativa
+                      ? 'bg-wine-primary text-bg-main border-wine-primary font-medium'
+                      : 'bg-bg-secondary text-text-secondary border-border-custom hover:text-text-main'
+                  }`}
+                >
+                  {pasta.titulo} ({pasta.fotos.length})
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {pastaAtual?.descricao && (
+        <p className="text-xs text-text-secondary mb-4">{pastaAtual.descricao}</p>
+      )}
+
       <div className="grid md:grid-cols-3 gap-4">
-        {fotografo.trabalhos.map((img, index) => (
+        {fotosExibidas.map((img, index) => (
           <img
-            key={index}
+            key={`${pastaSelecionada}-${index}`}
             src={img}
-            alt={`Trabalho ${index + 1}`}
+            alt={pastaAtual ? `${pastaAtual.titulo} ${index + 1}` : `Trabalho ${index + 1}`}
             className="w-full h-60 object-cover rounded-xl border border-border-custom hover:opacity-95 transition-opacity"
           />
         ))}
@@ -152,7 +285,7 @@ export default function Portfolio() {
 
             {mensagemSucesso ? (
               <div className="bg-wine-primary/10 border border-wine-primary text-wine-primary p-4 rounded-xl text-center text-sm font-medium my-6">
-                ✓ Pedido de orçamento enviado com sucesso!
+                Pedido de orçamento enviado com sucesso!
               </div>
             ) : (
               <form onSubmit={handleEnviarOrcamento} className="space-y-4">

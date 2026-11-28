@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, type FormEvent, type ChangeEvent } from '
 import { fetchAuthSession } from 'aws-amplify/auth';
 
 interface Orcamento {
-  id: number;
+  id: string | number;
   fotografoNome: string;
   tipoEvento: string;
   dataEvento: string;
@@ -88,25 +88,29 @@ const mascaraTelefone = (valor: string) => {
   return `(${n.slice(0, 2)}) ${n.slice(2, 7)}-${n.slice(7)}`;
 };
 
-const formatarData = (iso: string) => {
+const formatarData = (iso?: string) => {
+  if (!iso) return 'Data não informada';
   const partes = iso.split('-');
   return partes.length === 3 ? `${partes[2]}/${partes[1]}/${partes[0]}` : iso;
 };
 
-const lerOrcamentos = (): Orcamento[] => {
-  try {
-    return JSON.parse(localStorage.getItem('orcamentos_db') || '[]');
-  } catch {
-    return [];
-  }
-};
+
 
 const classeInput =
   'w-full bg-bg-main border border-border-custom rounded-lg px-3 py-2.5 text-sm text-text-main placeholder:text-text-secondary/60 focus:outline-none focus:border-wine-primary focus:ring-2 focus:ring-wine-primary/20 transition-colors disabled:opacity-60 disabled:cursor-not-allowed';
 
 export default function PainelCliente() {
-  const sessaoStr = localStorage.getItem('usuarioLogado');
-  const usuarioInicial = sessaoStr ? JSON.parse(sessaoStr) : {};
+
+  
+  const usuarioInicial = (() => {
+    try {
+      const sessaoStr = localStorage.getItem('usuarioLogado');
+      const dados = sessaoStr ? JSON.parse(sessaoStr) : null;
+      return dados && typeof dados === 'object' ? dados : {};
+    } catch {
+      return {};
+    }
+  })();
 
   const [abaAtiva, setAbaAtiva] = useState<'perfil' | 'orcamentos'>('orcamentos');
   const [modoEdicao, setModoEdicao] = useState(false);
@@ -135,30 +139,35 @@ export default function PainelCliente() {
   const [mensagemSucesso, setMensagemSucesso] = useState('');
   const [orcamentos, setOrcamentos] = useState<Orcamento[]>([]);
   const [filtro, setFiltro] = useState<Filtro>('Todos');
-  const [contratandoId, setContratandoId] = useState<number | null>(null);
+  const [contratandoId, setContratandoId] = useState<string | number | null>(null);
 
-  useEffect(() => {
-    const orcamentosSalvos = lerOrcamentos();
+useEffect(() => {
+    const carregarOrcamentos = async () => {
+      try {
+        const sessao = await fetchAuthSession();
+        const token = sessao.tokens?.idToken?.toString();
+        if (!token) return;
 
-    if (orcamentosSalvos.length === 0) {
-      const mockInicial: Orcamento[] = [
-        {
-          id: 101,
-          fotografoNome: 'Lucas Andrade',
-          tipoEvento: 'Casamentos',
-          dataEvento: '2026-11-20',
-          horario: '17:00',
-          local: 'Espaço Jardim, Pau dos Ferros - RN',
-          status: 'Pendente',
-          dataSolicitacao: '28/09/2026',
-          observacoes: 'Cobertura completa da cerimônia e recepção.',
-        },
-      ];
-      localStorage.setItem('orcamentos_db', JSON.stringify(mockInicial));
-      setOrcamentos(mockInicial);
-    } else {
-      setOrcamentos(orcamentosSalvos);
-    }
+        const resposta = await fetch(
+          'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/orcamentos',
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        if (resposta.ok) {
+          const dados = await resposta.json();
+          setOrcamentos(Array.isArray(dados) ? dados : []);
+        }
+      } catch (erro) {
+        console.error('Erro ao carregar orçamentos:', erro);
+      }
+    };
+
+    carregarOrcamentos();
   }, []);
 
   // Fecha o modal de contratação com Esc
@@ -344,18 +353,45 @@ const handleSalvarPerfil = async (e: FormEvent) => {
   }
 };
 
-  const handleConfirmarContratacao = () => {
+const handleConfirmarContratacao = async () => {
     if (contratandoId === null) return;
 
-    const atualizados = lerOrcamentos().map((item) =>
-      item.id === contratandoId ? { ...item, status: 'Confirmado' } : item
-    );
-    localStorage.setItem('orcamentos_db', JSON.stringify(atualizados));
-    setOrcamentos(atualizados);
-    setContratandoId(null);
-    mostrarSucesso('Contratação confirmada. O fotógrafo será avisado.');
-  };
+    try {
+      const sessao = await fetchAuthSession();
+      const token = sessao.tokens?.idToken?.toString();
+      if (!token) return;
 
+      const resposta = await fetch(
+        'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/orcamentos',
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            id: contratandoId,
+            status: 'Confirmado',
+          }),
+        }
+      );
+
+      if (!resposta.ok) {
+        throw new Error('Não foi possível confirmar a contratação.');
+      }
+
+      setOrcamentos((anteriores) =>
+        anteriores.map((item) =>
+          item.id === contratandoId ? { ...item, status: 'Confirmado' } : item
+        )
+      );
+      setContratandoId(null);
+      mostrarSucesso('Contratação confirmada. O fotógrafo será avisado.');
+    } catch (erro) {
+      console.error('Erro ao confirmar contratação:', erro);
+      mostrarSucesso('Erro ao confirmar contratação. Tente novamente.');
+    }
+  };
   const resumo = [
     { rotulo: 'Pedidos enviados', valor: contagem.Todos || 0, cor: 'text-text-main' },
     { rotulo: 'Aguardando resposta', valor: contagem.Pendente || 0, cor: 'text-yellow-500' },
@@ -525,7 +561,7 @@ const handleSalvarPerfil = async (e: FormEvent) => {
                     <div className="space-y-4 flex-1 min-w-0">
                       <div className="flex items-start gap-3">
                         <span className="w-10 h-10 rounded-full bg-wine-primary/10 border border-wine-primary/30 text-wine-primary text-sm font-semibold flex items-center justify-center shrink-0">
-                          {item.fotografoNome.charAt(0).toUpperCase()}
+                          {(item.fotografoNome || 'F').charAt(0).toUpperCase()}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

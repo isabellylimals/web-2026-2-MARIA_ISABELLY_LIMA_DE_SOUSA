@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, type FormEvent, type ChangeEvent } from 'react';
+import { fetchAuthSession } from 'aws-amplify/auth';
 
 interface Orcamento {
-  id: number;
+  id: string | number;
   fotografoId?: number;
   fotografoNome: string;
   clienteNome: string;
@@ -17,12 +18,29 @@ interface Orcamento {
   respostaFotografo?: string;
 }
 
+interface FotoItem {
+  id: string;
+  preview: string;
+  chaveOuUrl: string;
+  novaBase64?: string;
+}
+
+interface PastaPortfolio {
+  id: string;
+  titulo: string;
+  descricao: string;
+  fotos: FotoItem[];
+}
+
 type Filtro = 'Todos' | 'Pendente' | 'Respondido' | 'Confirmado' | 'Recusado';
-type Aba = 'solicitacoes' | 'perfil';
+type Aba = 'solicitacoes' | 'perfil' | 'portfolio';
 
 const FILTROS: Filtro[] = ['Todos', 'Pendente', 'Respondido', 'Confirmado', 'Recusado'];
 const CATEGORIAS = ['Casamentos', 'Aniversários', 'Corporativo', 'Formaturas'];
+const SUGESTOES_PASTAS = ['Casamento na praia', 'Casamento no campo', 'Pré-wedding', 'Festa e recepção'];
 const TAMANHO_MAX_FOTO = 2 * 1024 * 1024; // 2 MB
+
+const API_BASE_URL = 'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com';
 
 /* ---------- Ícones (SVG inline, sem emojis) ---------- */
 const Icone = ({ d, className = 'w-4 h-4' }: { d: string; className?: string }) => (
@@ -56,6 +74,9 @@ const ICONES = {
   telefone: 'M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z',
   link: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7',
   alerta: 'M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  pasta: 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z',
+  plus: 'M12 5v14M5 12h14',
+  lixeira: 'M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6',
 };
 
 /* ---------- Utilidades ---------- */
@@ -95,14 +116,6 @@ const getBadgeStatus = (status: string) => {
   }
 };
 
-const lerOrcamentos = (): Orcamento[] => {
-  try {
-    return JSON.parse(localStorage.getItem('orcamentos_db') || '[]');
-  } catch {
-    return [];
-  }
-};
-
 const lerSessao = () => {
   try {
     const s = localStorage.getItem('usuarioLogado');
@@ -110,6 +123,54 @@ const lerSessao = () => {
   } catch {
     return {};
   }
+};
+
+const normalizarPastas = (lista: unknown): PastaPortfolio[] => {
+  if (!Array.isArray(lista)) return [];
+  return lista
+    .map((item, pIdx) => {
+      if (!item || typeof item !== 'object') return null;
+      const obj = item as {
+        id?: string;
+        titulo?: string;
+        descricao?: string;
+        fotos?: Array<string | { key?: string; url?: string }>;
+      };
+
+      const fotosNorm: FotoItem[] = Array.isArray(obj.fotos)
+        ? obj.fotos
+            .map((f, fIdx) => {
+              if (typeof f === 'string' && f.trim()) {
+                return {
+                  id: `foto-${pIdx}-${fIdx}-${f.slice(-8)}`,
+                  preview: f,
+                  chaveOuUrl: f,
+                };
+              }
+              if (f && typeof f === 'object') {
+                const preview = f.url || f.key || '';
+                const chaveOuUrl = f.key || f.url || '';
+                if (preview) {
+                  return {
+                    id: `foto-${pIdx}-${fIdx}-${chaveOuUrl.slice(-8)}`,
+                    preview,
+                    chaveOuUrl,
+                  };
+                }
+              }
+              return null;
+            })
+            .filter((x): x is FotoItem => x !== null)
+        : [];
+
+      return {
+        id: obj.id || `pasta-${pIdx}-${Date.now()}`,
+        titulo: obj.titulo || `Álbum ${pIdx + 1}`,
+        descricao: obj.descricao || '',
+        fotos: fotosNorm,
+      };
+    })
+    .filter((p): p is PastaPortfolio => p !== null);
 };
 
 const classeInput =
@@ -127,7 +188,7 @@ export default function PainelFotografo() {
 
   const [modalAberto, setModalAberto] = useState(false);
   const [orcamentoSelecionado, setOrcamentoSelecionado] = useState<Orcamento | null>(null);
-  const [recusandoId, setRecusandoId] = useState<number | null>(null);
+  const [recusandoId, setRecusandoId] = useState<string | number | null>(null);
 
   const [valorProposto, setValorProposto] = useState('');
   const [respostaFotografo, setRespostaFotografo] = useState('');
@@ -140,28 +201,109 @@ export default function PainelFotografo() {
   const [telefone, setTelefone] = useState<string>(usuarioInicial.telefone || '');
   const [cidade, setCidade] = useState<string>(usuarioInicial.cidade || '');
   const [categoria, setCategoria] = useState<string>(usuarioInicial.categoria || 'Casamentos');
+  const [preco, setPreco] = useState<string>(usuarioInicial.preco || '');
   const [instagram, setInstagram] = useState<string>(usuarioInicial.instagram || '');
   const [sobre, setSobre] = useState<string>(usuarioInicial.sobre || '');
   const [fotoPerfil, setFotoPerfil] = useState<string>(usuarioInicial.fotoPerfil || '');
   const [erroFoto, setErroFoto] = useState('');
+  const [salvando, setSalvando] = useState(false);
 
-  // Cópia para restaurar os dados caso o usuário cancele a edição
   const [tempDados, setTempDados] = useState({
     nome: '',
     email: '',
     telefone: '',
     cidade: '',
     categoria: '',
+    preco: '',
     instagram: '',
     sobre: '',
     fotoPerfil: '',
   });
 
+  /* ----- Portfólio (Pastas) ----- */
+  const [pastas, setPastas] = useState<PastaPortfolio[]>([]);
+  const [pastaSelecionadaId, setPastaSelecionadaId] = useState<string>('');
+  const [novoTituloPasta, setNovoTituloPasta] = useState('');
+  const [novaDescricaoPasta, setNovaDescricaoPasta] = useState('');
+  const [erroPortfolio, setErroPortfolio] = useState('');
+  const [salvandoPortfolio, setSalvandoPortfolio] = useState(false);
+
+  const pastaAtiva = useMemo(
+    () => pastas.find((p) => p.id === pastaSelecionadaId) || pastas[0] || null,
+    [pastas, pastaSelecionadaId]
+  );
+
+  const totalFotosPortfolio = useMemo(
+    () => pastas.reduce((acc, p) => acc + p.fotos.length, 0),
+    [pastas]
+  );
+
   useEffect(() => {
-    setOrcamentos(lerOrcamentos());
+    const carregarOrcamentos = async () => {
+      try {
+        const sessao = await fetchAuthSession();
+        const token = sessao.tokens?.idToken?.toString();
+        if (!token) return;
+
+        const resposta = await fetch(`${API_BASE_URL}/orcamentos`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+
+        if (resposta.ok) {
+          const dados = await resposta.json();
+          setOrcamentos(Array.isArray(dados) ? dados : []);
+        }
+      } catch (erro) {
+        console.error('Erro ao carregar solicitações:', erro);
+      }
+    };
+
+    carregarOrcamentos();
   }, []);
 
-  // Fecha modais com Esc
+  useEffect(() => {
+    const carregarPerfilEPortfolio = async () => {
+      try {
+        const sessao = await fetchAuthSession();
+        const token = sessao.tokens?.idToken?.toString();
+        if (!token) return;
+
+        const [respFoto, respGaleria] = await Promise.all([
+          fetch(`${API_BASE_URL}/profile`, {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          fetch(`${API_BASE_URL}/profile?tipo=galeria`, {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ]);
+
+        if (respFoto.ok) {
+          const blob = await respFoto.blob();
+          setFotoPerfil(URL.createObjectURL(blob));
+        }
+
+        if (respGaleria.ok) {
+          const dadosGaleria = await respGaleria.json();
+          if (dadosGaleria.preco) setPreco(dadosGaleria.preco);
+          if (Array.isArray(dadosGaleria.pastasPortfolio)) {
+            const carregadas = normalizarPastas(dadosGaleria.pastasPortfolio);
+            setPastas(carregadas);
+            if (carregadas.length > 0) {
+              setPastaSelecionadaId((prev) => prev || carregadas[0].id);
+            }
+          }
+        }
+      } catch (erro) {
+        console.error('Erro ao carregar perfil e portfólio:', erro);
+      }
+    };
+
+    carregarPerfilEPortfolio();
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -196,7 +338,7 @@ export default function PainelFotografo() {
 
   const mostrarSucesso = (texto: string) => {
     setMensagemSucesso(texto);
-    setTimeout(() => setMensagemSucesso(''), 3000);
+    setTimeout(() => setMensagemSucesso(''), 3500);
   };
 
   /* ----- Ações: solicitações ----- */
@@ -207,33 +349,83 @@ export default function PainelFotografo() {
     setModalAberto(true);
   };
 
-  const handleEnviarProposta = (e: FormEvent) => {
+  const handleEnviarProposta = async (e: FormEvent) => {
     e.preventDefault();
     if (!orcamentoSelecionado) return;
 
-    const atualizados = lerOrcamentos().map((item) =>
-      item.id === orcamentoSelecionado.id
-        ? { ...item, valorProposto, respostaFotografo, status: 'Respondido' }
-        : item
-    );
+    try {
+      const sessao = await fetchAuthSession();
+      const token = sessao.tokens?.idToken?.toString();
+      if (!token) return;
 
-    localStorage.setItem('orcamentos_db', JSON.stringify(atualizados));
-    setOrcamentos(atualizados);
-    setModalAberto(false);
-    mostrarSucesso('Proposta enviada ao cliente com sucesso.');
+      const resposta = await fetch(`${API_BASE_URL}/orcamentos`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: orcamentoSelecionado.id,
+          valorProposto,
+          respostaFotografo,
+          status: 'Respondido',
+        }),
+      });
+
+      if (!resposta.ok) {
+        throw new Error('Não foi possível enviar a proposta.');
+      }
+
+      setOrcamentos((anteriores) =>
+        anteriores.map((item) =>
+          item.id === orcamentoSelecionado.id
+            ? { ...item, valorProposto, respostaFotografo, status: 'Respondido' }
+            : item
+        )
+      );
+      setModalAberto(false);
+      mostrarSucesso('Proposta enviada ao cliente com sucesso.');
+    } catch (erro) {
+      console.error('Erro ao enviar proposta:', erro);
+      mostrarSucesso('Erro ao enviar proposta. Tente novamente.');
+    }
   };
 
-  const handleConfirmarRecusa = () => {
+  const handleConfirmarRecusa = async () => {
     if (recusandoId === null) return;
 
-    const atualizados = lerOrcamentos().map((item) =>
-      item.id === recusandoId ? { ...item, status: 'Recusado' } : item
-    );
+    try {
+      const sessao = await fetchAuthSession();
+      const token = sessao.tokens?.idToken?.toString();
+      if (!token) return;
 
-    localStorage.setItem('orcamentos_db', JSON.stringify(atualizados));
-    setOrcamentos(atualizados);
-    setRecusandoId(null);
-    mostrarSucesso('Solicitação recusada.');
+      const resposta = await fetch(`${API_BASE_URL}/orcamentos`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: recusandoId,
+          status: 'Recusado',
+        }),
+      });
+
+      if (!resposta.ok) {
+        throw new Error('Não foi possível recusar a solicitação.');
+      }
+
+      setOrcamentos((anteriores) =>
+        anteriores.map((item) =>
+          item.id === recusandoId ? { ...item, status: 'Recusado' } : item
+        )
+      );
+      setRecusandoId(null);
+      mostrarSucesso('Solicitação recusada.');
+    } catch (erro) {
+      console.error('Erro ao recusar pedido:', erro);
+      mostrarSucesso('Erro ao recusar pedido. Tente novamente.');
+    }
   };
 
   /* ----- Ações: perfil ----- */
@@ -253,7 +445,7 @@ export default function PainelFotografo() {
   };
 
   const handleEntrarModoEdicao = () => {
-    setTempDados({ nome, email, telefone, cidade, categoria, instagram, sobre, fotoPerfil });
+    setTempDados({ nome, email, telefone, cidade, categoria, preco, instagram, sobre, fotoPerfil });
     setErroFoto('');
     setModoEdicao(true);
   };
@@ -264,6 +456,7 @@ export default function PainelFotografo() {
     setTelefone(tempDados.telefone);
     setCidade(tempDados.cidade);
     setCategoria(tempDados.categoria);
+    setPreco(tempDados.preco);
     setInstagram(tempDados.instagram);
     setSobre(tempDados.sobre);
     setFotoPerfil(tempDados.fotoPerfil);
@@ -271,24 +464,227 @@ export default function PainelFotografo() {
     setModoEdicao(false);
   };
 
-  const handleSalvarPerfil = (e: FormEvent) => {
+  const handleSalvarPerfil = async (e: FormEvent) => {
     e.preventDefault();
+    setSalvando(true);
 
-    const usuarioAtualizado = {
-      ...lerSessao(),
-      nome,
-      email,
-      telefone,
-      cidade,
-      categoria,
-      instagram,
-      sobre,
-      fotoPerfil,
+    try {
+      const sessao = await fetchAuthSession();
+      const token = sessao.tokens?.idToken?.toString();
+
+      if (!token) {
+        mostrarSucesso('Sessão expirada. Faça login novamente.');
+        return;
+      }
+
+      const resposta = await fetch(`${API_BASE_URL}/profile`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          nome,
+          email,
+          telefone,
+          cidade,
+          categoria,
+          preco,
+          instagram,
+          sobre,
+          fotoBase64:
+            fotoPerfil && fotoPerfil.startsWith('data:') ? fotoPerfil : null,
+        }),
+      });
+
+      const dados = await resposta.json();
+
+      if (!resposta.ok) {
+        throw new Error(dados.message || 'Não foi possível atualizar o perfil.');
+      }
+
+      const usuarioAtualizado = {
+        ...lerSessao(),
+        nome,
+        email,
+        telefone,
+        cidade,
+        categoria,
+        preco,
+        instagram,
+        sobre,
+        fotoPerfil,
+      };
+
+      localStorage.setItem('usuarioLogado', JSON.stringify(usuarioAtualizado));
+      setModoEdicao(false);
+      mostrarSucesso('Perfil atualizado com sucesso.');
+    } catch (erro) {
+      console.error('Erro ao atualizar o perfil do fotógrafo:', erro);
+      mostrarSucesso(
+        erro instanceof Error
+          ? erro.message
+          : 'Não foi possível atualizar o perfil.'
+      );
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  /* ----- Ações: pastas do portfólio ----- */
+  const handleCriarPasta = (tituloCustom?: string) => {
+    const tituloFinal = (tituloCustom ?? novoTituloPasta).trim();
+    if (!tituloFinal) {
+      setErroPortfolio('Digite um nome para a pasta (ex: Casamento na praia).');
+      return;
+    }
+
+    setErroPortfolio('');
+    const novaPasta: PastaPortfolio = {
+      id: `pasta-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      titulo: tituloFinal,
+      descricao: novaDescricaoPasta.trim(),
+      fotos: [],
     };
 
-    localStorage.setItem('usuarioLogado', JSON.stringify(usuarioAtualizado));
-    setModoEdicao(false);
-    mostrarSucesso('Perfil atualizado com sucesso.');
+    setPastas((atual) => [...atual, novaPasta]);
+    setPastaSelecionadaId(novaPasta.id);
+    if (!tituloCustom) {
+      setNovoTituloPasta('');
+      setNovaDescricaoPasta('');
+    }
+  };
+
+  const handleAtualizarPasta = (campo: 'titulo' | 'descricao', valor: string) => {
+    if (!pastaAtiva) return;
+    setPastas((atual) =>
+      atual.map((p) => (p.id === pastaAtiva.id ? { ...p, [campo]: valor } : p))
+    );
+  };
+
+  const handleExcluirPasta = (idPasta: string) => {
+    setPastas((atual) => {
+      const restantes = atual.filter((p) => p.id !== idPasta);
+      if (pastaSelecionadaId === idPasta) {
+        setPastaSelecionadaId(restantes[0]?.id || '');
+      }
+      return restantes;
+    });
+  };
+
+  const handleUploadFotosNaPasta = (e: ChangeEvent<HTMLInputElement>) => {
+    const arquivos = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!pastaAtiva || arquivos.length === 0) return;
+
+    const idAlvo = pastaAtiva.id;
+    setErroPortfolio('');
+
+    arquivos.forEach((arquivo, idx) => {
+      if (!arquivo.type.startsWith('image/')) {
+        setErroPortfolio(`"${arquivo.name}" não é um arquivo de imagem válido.`);
+        return;
+      }
+      if (arquivo.size > TAMANHO_MAX_FOTO) {
+        setErroPortfolio(`"${arquivo.name}" excede o limite de 2 MB.`);
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const base64 = reader.result as string;
+        const novaFoto: FotoItem = {
+          id: `foto-nova-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          preview: base64,
+          chaveOuUrl: '',
+          novaBase64: base64,
+        };
+
+        setPastas((atual) =>
+          atual.map((p) =>
+            p.id === idAlvo ? { ...p, fotos: [...p.fotos, novaFoto] } : p
+          )
+        );
+      };
+      reader.readAsDataURL(arquivo);
+    });
+  };
+
+  const handleRemoverFotoDaPasta = (idPasta: string, idFoto: string) => {
+    setPastas((atual) =>
+      atual.map((p) =>
+        p.id === idPasta ? { ...p, fotos: p.fotos.filter((f) => f.id !== idFoto) } : p
+      )
+    );
+  };
+
+  const handleSalvarPortfolio = async () => {
+    setSalvandoPortfolio(true);
+    setErroPortfolio('');
+
+    try {
+      const sessao = await fetchAuthSession();
+      const token = sessao.tokens?.idToken?.toString();
+
+      if (!token) {
+        setErroPortfolio('Sessão expirada. Faça login novamente.');
+        return;
+      }
+
+      const payloadPastas = pastas.map((p) => ({
+        id: p.id,
+        titulo: p.titulo.trim() || 'Álbum',
+        descricao: p.descricao.trim(),
+        fotosExistentes: p.fotos
+          .filter((f) => !f.novaBase64 && f.chaveOuUrl)
+          .map((f) => f.chaveOuUrl),
+        fotosNovas: p.fotos
+          .filter((f) => Boolean(f.novaBase64))
+          .map((f) => f.novaBase64),
+      }));
+
+      const resposta = await fetch(`${API_BASE_URL}/profile`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          nome,
+          email,
+          telefone,
+          cidade,
+          categoria,
+          preco,
+          instagram,
+          sobre,
+          pastasPortfolio: payloadPastas,
+        }),
+      });
+
+      const dados = await resposta.json().catch(() => ({}));
+
+      if (!resposta.ok) {
+        throw new Error(dados.message || 'Não foi possível salvar o portfólio.');
+      }
+
+      if (Array.isArray(dados.pastasPortfolio)) {
+        const atualizadas = normalizarPastas(dados.pastasPortfolio);
+        setPastas(atualizadas);
+        if (atualizadas.length > 0 && !atualizadas.some((p) => p.id === pastaSelecionadaId)) {
+          setPastaSelecionadaId(atualizadas[0].id);
+        }
+      }
+
+      mostrarSucesso('Pastas e fotos do portfólio salvas com sucesso.');
+    } catch (erro) {
+      console.error('Erro ao salvar portfólio:', erro);
+      setErroPortfolio(
+        erro instanceof Error ? erro.message : 'Erro ao salvar as pastas do portfólio.'
+      );
+    } finally {
+      setSalvandoPortfolio(false);
+    }
   };
 
   const resumo = [
@@ -301,6 +697,7 @@ export default function PainelFotografo() {
   const abas = [
     { id: 'solicitacoes' as const, rotulo: 'Solicitações', icone: ICONES.lista, contador: orcamentos.length },
     { id: 'perfil' as const, rotulo: 'Meu perfil', icone: ICONES.usuario },
+    { id: 'portfolio' as const, rotulo: 'Portfólio', icone: ICONES.pasta, contador: pastas.length },
   ];
 
   return (
@@ -310,7 +707,7 @@ export default function PainelFotografo() {
         <div>
           <h1 className="text-2xl md:text-3xl font-semibold text-text-main">Painel do Fotógrafo</h1>
           <p className="text-sm text-text-secondary mt-1">
-            Responda aos pedidos de orçamento e mantenha seu perfil atualizado.
+            Responda aos pedidos de orçamento, atualize seu perfil e organize as pastas do portfólio.
           </p>
         </div>
         <div className="self-start md:self-auto flex items-center gap-3 bg-bg-secondary border border-border-custom pl-2 pr-4 py-2 rounded-full">
@@ -374,7 +771,6 @@ export default function PainelFotografo() {
       {/* ============ ABA: SOLICITAÇÕES ============ */}
       {abaAtiva === 'solicitacoes' && (
         <div>
-          {/* RESUMO */}
           <section aria-label="Resumo" className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-8">
             {resumo.map((r) => (
               <div
@@ -387,7 +783,6 @@ export default function PainelFotografo() {
             ))}
           </section>
 
-          {/* FILTROS E BUSCA */}
           <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
             <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Filtrar por status">
               {FILTROS.map((f) => {
@@ -428,7 +823,6 @@ export default function PainelFotografo() {
             </div>
           </section>
 
-          {/* LISTAGEM */}
           <section className="space-y-4" aria-label="Solicitações recebidas">
             {listaFiltrada.length === 0 ? (
               <div className="bg-bg-secondary border border-border-custom rounded-xl p-10 text-center">
@@ -465,7 +859,6 @@ export default function PainelFotografo() {
                 >
                   <div className="p-5 sm:p-6 flex flex-col md:flex-row justify-between gap-6">
                     <div className="space-y-4 flex-1 min-w-0">
-                      {/* Cliente */}
                       <div className="flex items-start gap-3">
                         <span className="w-10 h-10 rounded-full bg-wine-primary/10 border border-wine-primary/30 text-wine-primary text-sm font-semibold flex items-center justify-center shrink-0">
                           {iniciais(item.clienteNome)}
@@ -490,7 +883,6 @@ export default function PainelFotografo() {
                         </div>
                       </div>
 
-                      {/* Detalhes do evento */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-xs bg-bg-main p-4 rounded-lg border border-border-custom">
                         <div className="flex items-center gap-2.5">
                           <span className="text-wine-primary">
@@ -555,7 +947,6 @@ export default function PainelFotografo() {
                       </p>
                     </div>
 
-                    {/* AÇÕES */}
                     <div className="border-t md:border-t-0 md:border-l border-border-custom pt-4 md:pt-0 md:pl-6 flex flex-row md:flex-col justify-center items-stretch gap-3 md:min-w-[190px]">
                       {item.status !== 'Recusado' && (
                         <button
@@ -592,7 +983,6 @@ export default function PainelFotografo() {
       {/* ============ ABA: MEU PERFIL ============ */}
       {abaAtiva === 'perfil' && (
         <div className="grid md:grid-cols-3 gap-6">
-          {/* CARTÃO RESUMO */}
           <aside className="bg-bg-secondary border border-border-custom rounded-xl p-6 flex flex-col items-center text-center h-fit">
             <div className="relative mb-4">
               {fotoPerfil ? (
@@ -635,7 +1025,12 @@ export default function PainelFotografo() {
             )}
 
             <h2 className="text-lg font-semibold text-text-main">{nome}</h2>
-            <p className="text-xs text-text-secondary mb-5">Fotógrafo de {categoria.toLowerCase()}</p>
+            <p className="text-xs text-text-secondary mb-1">
+              Fotógrafo de {(categoria || 'eventos').toLowerCase()}
+            </p>
+            {preco && (
+              <p className="text-xs font-medium text-wine-primary mb-4">{preco}</p>
+            )}
 
             <ul className="w-full pt-5 border-t border-border-custom text-left text-xs text-text-secondary space-y-3">
               <li className="flex items-center gap-2.5 min-w-0">
@@ -665,7 +1060,6 @@ export default function PainelFotografo() {
             </ul>
           </aside>
 
-          {/* FORMULÁRIO */}
           <section className="md:col-span-2 bg-bg-secondary border border-border-custom rounded-xl p-6">
             <div className="flex justify-between items-center gap-3 mb-6 pb-4 border-b border-border-custom">
               <div>
@@ -715,10 +1109,7 @@ export default function PainelFotografo() {
                     id="email"
                     type="email"
                     value={email}
-                    disabled={!modoEdicao}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    autoComplete="email"
+                    disabled
                     className={classeInput}
                   />
                 </div>
@@ -741,7 +1132,7 @@ export default function PainelFotografo() {
                 </div>
               </div>
 
-              <div className="grid md:grid-cols-2 gap-5">
+              <div className="grid md:grid-cols-3 gap-5">
                 <div>
                   <label htmlFor="cidade" className="block text-xs font-medium text-text-secondary mb-1.5">
                     Cidade / Estado
@@ -774,6 +1165,21 @@ export default function PainelFotografo() {
                       </option>
                     ))}
                   </select>
+                </div>
+
+                <div>
+                  <label htmlFor="preco" className="block text-xs font-medium text-text-secondary mb-1.5">
+                    Faixa de preço
+                  </label>
+                  <input
+                    id="preco"
+                    type="text"
+                    value={preco}
+                    disabled={!modoEdicao}
+                    onChange={(e) => setPreco(e.target.value)}
+                    placeholder="Ex: A partir de R$ 900"
+                    className={classeInput}
+                  />
                 </div>
               </div>
 
@@ -816,20 +1222,288 @@ export default function PainelFotografo() {
                   <button
                     type="button"
                     onClick={handleCancelarEdicao}
+                    disabled={salvando}
                     className="text-xs bg-bg-main border border-border-custom text-text-secondary px-4 py-2.5 rounded-lg hover:text-text-main transition-colors"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
-                    className="bg-wine-primary hover:bg-wine-dark text-bg-main text-xs font-medium px-5 py-2.5 rounded-lg transition-colors"
+                    disabled={salvando}
+                    className="bg-wine-primary hover:bg-wine-dark text-bg-main text-xs font-medium px-5 py-2.5 rounded-lg transition-colors disabled:opacity-60"
                   >
-                    Salvar alterações
+                    {salvando ? 'Salvando...' : 'Salvar alterações'}
                   </button>
                 </div>
               )}
             </form>
           </section>
+        </div>
+      )}
+
+      {/* ============ ABA: PORTFÓLIO (PASTAS) ============ */}
+      {abaAtiva === 'portfolio' && (
+        <div className="space-y-6">
+          {/* Barra superior de resumo e salvar */}
+          <div className="bg-bg-secondary border border-border-custom rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-medium text-text-main">
+                Pastas e álbuns do portfólio
+              </h2>
+              <p className="text-xs text-text-secondary mt-0.5">
+                Organize suas fotos por estilo ou cenário ({pastas.length}{' '}
+                {pastas.length === 1 ? 'pasta' : 'pastas'} · {totalFotosPortfolio}{' '}
+                {totalFotosPortfolio === 1 ? 'foto' : 'fotos'}).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleSalvarPortfolio}
+              disabled={salvandoPortfolio}
+              className="shrink-0 bg-wine-primary hover:bg-wine-dark text-bg-main text-xs font-medium px-5 py-2.5 rounded-lg transition-colors disabled:opacity-60"
+            >
+              {salvandoPortfolio ? 'Salvando portfólio...' : 'Salvar portfólio'}
+            </button>
+          </div>
+
+          {erroPortfolio && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 bg-wine-primary/10 border border-wine-primary/40 text-wine-primary text-xs font-medium p-3.5 rounded-xl"
+            >
+              <Icone d={ICONES.alerta} className="w-4 h-4 shrink-0" />
+              <span>{erroPortfolio}</span>
+            </div>
+          )}
+
+          <div className="grid md:grid-cols-3 gap-6">
+            {/* Coluna esquerda: Criar pasta + Lista de pastas */}
+            <aside className="space-y-5">
+              <div className="bg-bg-secondary border border-border-custom rounded-xl p-5 space-y-4">
+                <h3 className="text-sm font-semibold text-text-main">Nova pasta</h3>
+
+                <div>
+                  <label className="block text-xs font-medium text-text-secondary mb-1">
+                    Nome da pasta
+                  </label>
+                  <input
+                    type="text"
+                    value={novoTituloPasta}
+                    onChange={(e) => setNovoTituloPasta(e.target.value)}
+                    placeholder="Ex: Casamento na praia"
+                    className={classeInput}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-text-secondary mb-1">
+                    Descrição curta (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={novaDescricaoPasta}
+                    onChange={(e) => setNovaDescricaoPasta(e.target.value)}
+                    placeholder="Ex: Luz natural no fim da tarde"
+                    className={classeInput}
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleCriarPasta()}
+                  className="w-full flex items-center justify-center gap-1.5 bg-wine-primary hover:bg-wine-dark text-bg-main text-xs font-medium py-2.5 rounded-lg transition-colors"
+                >
+                  <Icone d={ICONES.plus} className="w-3.5 h-3.5" />
+                  Criar pasta
+                </button>
+
+                <div className="pt-2 border-t border-border-custom">
+                  <p className="text-[11px] text-text-secondary mb-2">Sugestões rápidas:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SUGESTOES_PASTAS.map((sugestao) => (
+                      <button
+                        key={sugestao}
+                        type="button"
+                        onClick={() => handleCriarPasta(sugestao)}
+                        className="text-[11px] bg-bg-main border border-border-custom hover:border-wine-primary text-text-secondary hover:text-wine-primary px-2.5 py-1 rounded-full transition-colors"
+                      >
+                        + {sugestao}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Lista de pastas criadas */}
+              <div className="bg-bg-secondary border border-border-custom rounded-xl p-4 space-y-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary px-1 mb-2">
+                  Suas pastas
+                </h3>
+
+                {pastas.length === 0 ? (
+                  <p className="text-xs text-text-secondary py-4 text-center">
+                    Nenhuma pasta criada ainda.
+                  </p>
+                ) : (
+                  pastas.map((pasta) => {
+                    const selecionada = pastaAtiva?.id === pasta.id;
+                    const capa = pasta.fotos[0]?.preview;
+
+                    return (
+                      <button
+                        key={pasta.id}
+                        type="button"
+                        onClick={() => setPastaSelecionadaId(pasta.id)}
+                        className={`w-full flex items-center gap-3 p-2.5 rounded-xl border text-left transition-colors ${
+                          selecionada
+                            ? 'bg-wine-primary/10 border-wine-primary text-text-main'
+                            : 'bg-bg-main border-border-custom text-text-secondary hover:text-text-main'
+                        }`}
+                      >
+                        <div className="w-12 h-12 rounded-lg overflow-hidden bg-bg-secondary border border-border-custom shrink-0 flex items-center justify-center text-wine-primary">
+                          {capa ? (
+                            <img src={capa} alt="" className="w-full h-full object-cover" />
+                          ) : (
+                            <Icone d={ICONES.pasta} className="w-5 h-5" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-text-main truncate">
+                            {pasta.titulo}
+                          </p>
+                          <p className="text-[11px] text-text-secondary">
+                            {pasta.fotos.length} {pasta.fotos.length === 1 ? 'foto' : 'fotos'}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </aside>
+
+            {/* Coluna direita: Conteúdo da pasta selecionada */}
+            <section className="md:col-span-2 bg-bg-secondary border border-border-custom rounded-xl p-6">
+              {!pastaAtiva ? (
+                <div className="py-14 text-center space-y-2">
+                  <span className="mx-auto w-12 h-12 rounded-full bg-bg-main border border-border-custom text-text-secondary flex items-center justify-center">
+                    <Icone d={ICONES.pasta} className="w-5 h-5" />
+                  </span>
+                  <p className="text-sm font-medium text-text-main">
+                    Crie ou selecione uma pasta para gerenciar fotos
+                  </p>
+                  <p className="text-xs text-text-secondary max-w-sm mx-auto">
+                    Separe seus trabalhos em álbuns como &ldquo;Casamento na praia&rdquo; ou
+                    &ldquo;Casamento no campo&rdquo; para deixar sua vitrine mais organizada.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border-custom">
+                    <div>
+                      <span className="text-[11px] uppercase tracking-wider text-wine-primary font-semibold">
+                        Pasta selecionada
+                      </span>
+                      <h3 className="text-lg font-medium text-text-main">{pastaAtiva.titulo}</h3>
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                      <label
+                        htmlFor="upload-fotos-pasta"
+                        className="flex items-center gap-1.5 text-xs bg-wine-primary hover:bg-wine-dark text-bg-main px-3.5 py-2 rounded-lg cursor-pointer transition-colors font-medium"
+                      >
+                        <Icone d={ICONES.plus} className="w-3.5 h-3.5" />
+                        Adicionar fotos
+                      </label>
+                      <input
+                        id="upload-fotos-pasta"
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={handleUploadFotosNaPasta}
+                        className="hidden"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => handleExcluirPasta(pastaAtiva.id)}
+                        className="flex items-center gap-1 text-xs bg-bg-main border border-border-custom text-red-400 hover:bg-red-500/10 hover:border-red-500/30 px-3 py-2 rounded-lg transition-colors"
+                      >
+                        <Icone d={ICONES.lixeira} className="w-3.5 h-3.5" />
+                        Excluir pasta
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Editar nome e descrição da pasta */}
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-text-secondary mb-1">
+                        Título da pasta
+                      </label>
+                      <input
+                        type="text"
+                        value={pastaAtiva.titulo}
+                        onChange={(e) => handleAtualizarPasta('titulo', e.target.value)}
+                        className={classeInput}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-text-secondary mb-1">
+                        Descrição da pasta
+                      </label>
+                      <input
+                        type="text"
+                        value={pastaAtiva.descricao}
+                        onChange={(e) => handleAtualizarPasta('descricao', e.target.value)}
+                        placeholder="Ex: Cerimônias ao ar livre"
+                        className={classeInput}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Grade de fotos da pasta */}
+                  {pastaAtiva.fotos.length === 0 ? (
+                    <div className="bg-bg-main border border-border-custom rounded-xl p-10 text-center">
+                      <p className="text-xs text-text-secondary">
+                        Esta pasta ainda não tem fotos. Clique em{' '}
+                        <span className="text-text-main font-medium">Adicionar fotos</span> para
+                        enviar imagens (até 2 MB cada).
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                      {pastaAtiva.fotos.map((foto, idx) => (
+                        <div
+                          key={foto.id}
+                          className="relative group rounded-xl overflow-hidden border border-border-custom bg-bg-main aspect-[4/3]"
+                        >
+                          <img
+                            src={foto.preview}
+                            alt={`${pastaAtiva.titulo} - foto ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          {foto.novaBase64 && (
+                            <span className="absolute top-2 left-2 text-[10px] bg-wine-primary text-bg-main px-2 py-0.5 rounded font-medium">
+                              Nova foto
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoverFotoDaPasta(pastaAtiva.id, foto.id)}
+                            aria-label={`Remover foto ${idx + 1}`}
+                            className="absolute top-2 right-2 bg-black/75 hover:bg-red-500 text-white p-1.5 rounded-lg transition-colors"
+                          >
+                            <Icone d={ICONES.lixeira} className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          </div>
         </div>
       )}
 

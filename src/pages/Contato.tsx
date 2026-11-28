@@ -21,6 +21,8 @@ export default function Contato() {
 
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [erroEnvio, setErroEnvio] = useState('');
 
   const validate = (): boolean => {
     const newErrors: FormErrors = {};
@@ -48,12 +50,42 @@ export default function Contato() {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (validate()) {
+    if (!validate()) return;
+
+    setEnviando(true);
+    setErroEnvio('');
+
+    try {
+      const resposta = await fetch(
+        'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/contato',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(formData),
+        }
+      );
+
+      if (!resposta.ok) {
+        const dados = await resposta.json();
+        throw new Error(dados.message || 'Não foi possível enviar a mensagem.');
+      }
+
       setIsSubmitted(true);
       setFormData({ nome: '', email: '', mensagem: '' });
       setErrors({});
+    } catch (erro) {
+      console.error('Erro ao enviar mensagem de contato:', erro);
+      setErroEnvio(
+        erro instanceof Error
+          ? erro.message
+          : 'Erro ao enviar mensagem. Tente novamente.'
+      );
+    } finally {
+      setEnviando(false);
     }
   };
 
@@ -139,11 +171,18 @@ export default function Contato() {
             )}
           </div>
 
+          {erroEnvio && (
+            <p role="alert" className="text-xs text-wine-primary font-medium">
+              {erroEnvio}
+            </p>
+          )}
+
           <button
             type="submit"
-            className="w-full bg-wine-primary hover:bg-wine-dark text-bg-main font-medium py-2.5 rounded-lg transition-colors text-sm"
+            disabled={enviando}
+            className="w-full bg-wine-primary hover:bg-wine-dark text-bg-main font-medium py-2.5 rounded-lg transition-colors text-sm disabled:opacity-60"
           >
-            Enviar Mensagem
+            {enviando ? 'Enviando...' : 'Enviar Mensagem'}
           </button>
         </form>
       )}

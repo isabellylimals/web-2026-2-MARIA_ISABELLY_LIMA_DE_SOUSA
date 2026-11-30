@@ -183,7 +183,6 @@ export default function PainelFotografo() {
 
   /* ----- Solicitações ----- */
   const [orcamentos, setOrcamentos] = useState<Orcamento[]>([]);
-  const [fotosClientes, setFotosClientes] = useState<Record<string, string>>({});
   const [filtro, setFiltro] = useState<Filtro>('Todos');
   const [busca, setBusca] = useState('');
 

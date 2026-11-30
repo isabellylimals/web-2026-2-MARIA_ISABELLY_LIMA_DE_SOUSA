@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { enriquecerFotografo } from '../utils/enriquecerFotografo';
 import type { PastaPortfolio } from '../utils/distribuirPortfolio';
 
+const API_BASE_URL = 'https://api.isabelly.soneca.web.ufersa.dev.br';
+
 interface Fotografo {
   id?: string;
   email: string;
@@ -29,9 +31,7 @@ export default function Home() {
   useEffect(() => {
     const carregarFotografos = async () => {
       try {
-        const resposta = await fetch(
-          'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/fotografos'
-        );
+        const resposta = await fetch(`${API_BASE_URL}/fotografos`);
         if (resposta.ok) {
           const dados = await resposta.json();
           const lista = Array.isArray(dados) ? dados : dados.fotografos || [];

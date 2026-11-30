@@ -12,6 +12,8 @@ interface FormErrors {
   mensagem?: string;
 }
 
+const API_BASE_URL = 'https://api.isabelly.soneca.web.ufersa.dev.br';
+
 export default function Contato() {
   const [formData, setFormData] = useState<FormData>({
     nome: '',
@@ -59,7 +61,7 @@ export default function Contato() {
 
     try {
       const resposta = await fetch(
-        'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/contato',
+        `${API_BASE_URL}/contato`,
         {
           method: 'POST',
           headers: {

@@ -5,6 +5,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { enriquecerFotografo } from '../utils/enriquecerFotografo';
 import type { PastaPortfolio } from '../utils/distribuirPortfolio';
 
+const API_BASE_URL = 'https://api.isabelly.soneca.web.ufersa.dev.br';
+
 interface FotografoDetalhe {
   id?: string;
   email: string;
@@ -46,9 +48,7 @@ export default function Portfolio() {
   useEffect(() => {
     const carregarFotografo = async () => {
       try {
-        const resposta = await fetch(
-          'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/fotografos'
-        );
+        const resposta = await fetch(`${API_BASE_URL}/fotografos`);
         if (resposta.ok) {
           const dados = await resposta.json();
           const lista: FotografoDetalhe[] = Array.isArray(dados)
@@ -130,28 +130,25 @@ export default function Portfolio() {
         return;
       }
 
-      const resposta = await fetch(
-        'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/orcamentos',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            fotografoId: fotografo.id || fotografo.email,
-            fotografoNome: fotografo.nome,
-            fotografoEmail: fotografo.email,
-            clienteNome: usuarioLogado?.nome || usuarioLogado?.email || 'Cliente',
-            tipoEvento,
-            dataEvento,
-            horario,
-            local,
-            observacoes,
-            dataSolicitacao: new Date().toLocaleDateString('pt-BR'),
-          }),
-        }
-      );
+      const resposta = await fetch(`${API_BASE_URL}/orcamentos`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          fotografoId: fotografo.id || fotografo.email,
+          fotografoNome: fotografo.nome,
+          fotografoEmail: fotografo.email,
+          clienteNome: usuarioLogado?.nome || usuarioLogado?.email || 'Cliente',
+          tipoEvento,
+          dataEvento,
+          horario,
+          local,
+          observacoes,
+          dataSolicitacao: new Date().toLocaleDateString('pt-BR'),
+        }),
+      });
 
       if (!resposta.ok) {
         const erroDados = await resposta.json();

@@ -183,6 +183,7 @@ export default function PainelFotografo() {
 
   /* ----- Solicitações ----- */
   const [orcamentos, setOrcamentos] = useState<Orcamento[]>([]);
+  const [fotosClientes, setFotosClientes] = useState<Record<string, string>>({});
   const [filtro, setFiltro] = useState<Filtro>('Todos');
   const [busca, setBusca] = useState('');
 
@@ -237,8 +238,7 @@ export default function PainelFotografo() {
     () => pastas.reduce((acc, p) => acc + p.fotos.length, 0),
     [pastas]
   );
-
-  useEffect(() => {
+useEffect(() => {
     const carregarOrcamentos = async () => {
       try {
         const sessao = await fetchAuthSession();
@@ -860,9 +860,31 @@ export default function PainelFotografo() {
                   <div className="p-5 sm:p-6 flex flex-col md:flex-row justify-between gap-6">
                     <div className="space-y-4 flex-1 min-w-0">
                       <div className="flex items-start gap-3">
-                        <span className="w-10 h-10 rounded-full bg-wine-primary/10 border border-wine-primary/30 text-wine-primary text-sm font-semibold flex items-center justify-center shrink-0">
-                          {iniciais(item.clienteNome)}
-                        </span>
+                        {(() => {
+                          const itemComFoto = item as Orcamento & {
+                            clienteFoto?: string;
+                            fotoCliente?: string;
+                            fotoPerfil?: string;
+                          };
+                          const fotoCliente = (
+                            itemComFoto.clienteFoto ||
+                            itemComFoto.fotoCliente ||
+                            itemComFoto.fotoPerfil ||
+                            ''
+                          ).trim();
+
+                          return fotoCliente ? (
+                            <img
+                              src={fotoCliente}
+                              alt={item.clienteNome || 'Cliente'}
+                              className="w-10 h-10 rounded-full object-cover border border-border-custom shrink-0"
+                            />
+                          ) : (
+                            <span className="w-10 h-10 rounded-full bg-wine-primary/10 border border-wine-primary/30 text-wine-primary text-sm font-semibold flex items-center justify-center shrink-0">
+                              {iniciais(item.clienteNome)}
+                            </span>
+                          );
+                        })()}
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <h3 className="text-base font-semibold text-text-main truncate">

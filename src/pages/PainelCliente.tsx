@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, type FormEvent, type ChangeEvent } from 'react';
 import { fetchAuthSession } from 'aws-amplify/auth';
-
+import { enriquecerFotografo } from '../utils/enriquecerFotografo';
 interface Orcamento {
   id: string | number;
   fotografoNome: string;
@@ -17,7 +17,6 @@ interface Orcamento {
 
 type Filtro = 'Todos' | 'Pendente' | 'Respondido' | 'Confirmado' | 'Recusado';
 const FILTROS: Filtro[] = ['Todos', 'Pendente', 'Respondido', 'Confirmado', 'Recusado'];
-
 
 const TAMANHO_MAX_FOTO = 2 * 1024 * 1024; // 2 MB
 
@@ -140,6 +139,8 @@ export default function PainelCliente() {
   const [orcamentos, setOrcamentos] = useState<Orcamento[]>([]);
   const [filtro, setFiltro] = useState<Filtro>('Todos');
   const [contratandoId, setContratandoId] = useState<string | number | null>(null);
+  const [fotosFotografos, setFotosFotografos] = useState<Record<string, string>>({});
+
 
 useEffect(() => {
     const carregarOrcamentos = async () => {
@@ -162,6 +163,36 @@ useEffect(() => {
           const dados = await resposta.json();
           setOrcamentos(Array.isArray(dados) ? dados : []);
         }
+
+        const respFotografos = await fetch(
+          'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/fotografos'
+        );
+        if (respFotografos.ok) {
+          const dadosF = await respFotografos.json();
+          const listaF = Array.isArray(dadosF) ? dadosF : dadosF.fotografos || [];
+          const mapa: Record<string, string> = {};
+
+          listaF.forEach(
+            (
+              f: {
+                id?: string;
+                email?: string;
+                nome?: string;
+                categoria?: string;
+                cidade?: string;
+                imagem?: string;
+              },
+              idx: number
+            ) => {
+              const foto = enriquecerFotografo(f, idx).imagem;
+              if (f.id) mapa[f.id.toLowerCase()] = foto;
+              if (f.email) mapa[f.email.toLowerCase()] = foto;
+              if (f.nome) mapa[f.nome.toLowerCase()] = foto;
+            }
+          );
+
+          setFotosFotografos(mapa);
+        }
       } catch (erro) {
         console.error('Erro ao carregar orçamentos:', erro);
       }
@@ -169,6 +200,7 @@ useEffect(() => {
 
     carregarOrcamentos();
   }, []);
+
 
   // Fecha o modal de contratação com Esc
   useEffect(() => {
@@ -560,9 +592,30 @@ const handleConfirmarContratacao = async () => {
                   <div className="p-5 sm:p-6 flex flex-col md:flex-row justify-between gap-6">
                     <div className="space-y-4 flex-1 min-w-0">
                       <div className="flex items-start gap-3">
-                        <span className="w-10 h-10 rounded-full bg-wine-primary/10 border border-wine-primary/30 text-wine-primary text-sm font-semibold flex items-center justify-center shrink-0">
-                          {(item.fotografoNome || 'F').charAt(0).toUpperCase()}
-                        </span>
+                          {(() => {
+                            const fotoUrl =
+                              fotosFotografos[(item.fotografoNome || '').toLowerCase()] ||
+                              enriquecerFotografo(
+                                {
+                                  nome: item.fotografoNome,
+                                  categoria: item.tipoEvento,
+                                  cidade: item.local,
+                                },
+                                0
+                              ).imagem;
+
+                            return fotoUrl ? (
+                              <img
+                                src={fotoUrl}
+                                alt={item.fotografoNome}
+                                className="w-10 h-10 rounded-full object-cover border border-border-custom shrink-0"
+                              />
+                            ) : (
+                              <span className="w-10 h-10 rounded-full bg-wine-primary/10 border border-wine-primary/30 text-wine-primary text-sm font-semibold flex items-center justify-center shrink-0">
+                                {(item.fotografoNome || 'F').charAt(0).toUpperCase()}
+                              </span>
+                            );
+                          })()}                        
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <h3 className="text-base font-semibold text-text-main truncate">

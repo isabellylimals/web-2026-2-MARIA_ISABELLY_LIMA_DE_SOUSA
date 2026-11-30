@@ -1,29 +1,29 @@
 import { useState, useEffect, useMemo, type FormEvent } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { fetchAuthSession } from 'aws-amplify/auth';
-
-interface PastaExibicao {
-  id: string;
-  titulo: string;
-  descricao?: string;
-  fotos: string[];
-}
+import { useAuth } from '../contexts/AuthContext';
+import { enriquecerFotografo } from '../utils/enriquecerFotografo';
+import type { PastaPortfolio } from '../utils/distribuirPortfolio';
 
 interface FotografoDetalhe {
-  id: string;
+  id?: string;
   email: string;
   nome: string;
   cidade: string;
   categoria: string;
   preco: string;
-  bio: string;
+  bio?: string;
+  sobre?: string;
+  descricao?: string;
+  imagem?: string;
   trabalhos: string[];
-  pastasPortfolio?: PastaExibicao[];
+  pastasPortfolio?: PastaPortfolio[];
 }
 
 export default function Portfolio() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { usuario } = useAuth();
 
   const [fotografo, setFotografo] = useState<FotografoDetalhe | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -37,8 +37,11 @@ export default function Portfolio() {
   const [observacoes, setObservacoes] = useState('');
   const [mensagemSucesso, setMensagemSucesso] = useState(false);
 
-  const sessaoStr = localStorage.getItem('usuarioLogado');
-  const usuarioLogado = sessaoStr ? JSON.parse(sessaoStr) : null;
+  const usuarioLogado = useMemo(() => {
+    if (usuario) return usuario;
+    const sessaoStr = localStorage.getItem('usuarioLogado');
+    return sessaoStr ? JSON.parse(sessaoStr) : null;
+  }, [usuario]);
 
   useEffect(() => {
     const carregarFotografo = async () => {
@@ -47,21 +50,33 @@ export default function Portfolio() {
           'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/fotografos'
         );
         if (resposta.ok) {
-          const lista: FotografoDetalhe[] = await resposta.json();
-          const idDecodificado = id ? decodeURIComponent(id).toLowerCase() : '';
-          const encontrado =
-            lista.find(
-              (f) =>
-                f.id.toLowerCase() === idDecodificado ||
-                f.email.toLowerCase() === idDecodificado
-            ) ||
-            lista[0] ||
-            null;
+          const dados = await resposta.json();
+          const lista: FotografoDetalhe[] = Array.isArray(dados)
+            ? dados
+            : dados.fotografos || [];
 
-          setFotografo(encontrado);
-          setPastaSelecionada('todas');
-          if (encontrado?.categoria) {
-            setTipoEvento(encontrado.categoria);
+          const idDecodificado = id ? decodeURIComponent(id).toLowerCase() : '';
+          const indiceEncontrado = lista.findIndex(
+            (f) =>
+              (f.id && f.id.toLowerCase() === idDecodificado) ||
+              (f.email && f.email.toLowerCase() === idDecodificado)
+          );
+
+          const base =
+            indiceEncontrado >= 0 ? lista[indiceEncontrado] : lista[0] || null;
+
+          if (base) {
+            const enriquecido = enriquecerFotografo(
+              base,
+              indiceEncontrado >= 0 ? indiceEncontrado : 0
+            );
+            setFotografo(enriquecido);
+            setPastaSelecionada('todas');
+            if (enriquecido.categoria) {
+              setTipoEvento(enriquecido.categoria);
+            }
+          } else {
+            setFotografo(null);
           }
         }
       } catch (erro) {
@@ -124,10 +139,10 @@ export default function Portfolio() {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            fotografoId: fotografo.id,
+            fotografoId: fotografo.id || fotografo.email,
             fotografoNome: fotografo.nome,
             fotografoEmail: fotografo.email,
-            clienteNome: usuarioLogado.nome,
+            clienteNome: usuarioLogado?.nome || usuarioLogado?.email || 'Cliente',
             tipoEvento,
             dataEvento,
             horario,
@@ -181,6 +196,8 @@ export default function Portfolio() {
     );
   }
 
+  const textoBio = fotografo.bio || fotografo.sobre || fotografo.descricao || '';
+
   return (
     <div className="max-w-5xl mx-auto px-6 py-10">
       <Link to="/" className="text-xs text-wine-primary hover:underline mb-6 inline-block">
@@ -202,7 +219,7 @@ export default function Portfolio() {
           </div>
         </div>
 
-        <p className="text-sm text-text-main leading-relaxed mb-6">{fotografo.bio}</p>
+        <p className="text-sm text-text-main leading-relaxed mb-6">{textoBio}</p>
 
         <button
           onClick={handleAbrirModal}

@@ -1,15 +1,20 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { enriquecerFotografo } from '../utils/enriquecerFotografo';
+import type { PastaPortfolio } from '../utils/distribuirPortfolio';
 
 interface Fotografo {
-  id: string;
+  id?: string;
   email: string;
   nome: string;
   cidade: string;
   categoria: string;
   preco: string;
-  descricao: string;
+  descricao?: string;
+  sobre?: string;
   imagem: string;
+  trabalhos?: string[];
+  pastasPortfolio?: PastaPortfolio[];
 }
 
 export default function Home() {
@@ -21,7 +26,7 @@ export default function Home() {
 
   const categorias = ['Todas', 'Casamentos', 'Aniversários', 'Corporativo', 'Formaturas'];
 
-useEffect(() => {
+  useEffect(() => {
     const carregarFotografos = async () => {
       try {
         const resposta = await fetch(
@@ -29,8 +34,11 @@ useEffect(() => {
         );
         if (resposta.ok) {
           const dados = await resposta.json();
-          const lista = Array.isArray(dados) ? dados : (dados.fotografos || []);
-          setFotografos(lista);
+          const lista = Array.isArray(dados) ? dados : dados.fotografos || [];
+          const listaEnriquecida = lista.map((item: Fotografo, idx: number) =>
+            enriquecerFotografo(item, idx)
+          );
+          setFotografos(listaEnriquecida);
         }
       } catch (erro) {
         console.error('Erro ao carregar catálogo de fotógrafos:', erro);
@@ -44,25 +52,31 @@ useEffect(() => {
 
   const handleSearch = (e: FormEvent) => {
     e.preventDefault();
-    setBuscaAplicada(termo);
+    setBuscaAplicada(termo.trim());
   };
 
- const fotografosFiltrados = fotografos.filter((f) => {
+  const fotografosFiltrados = fotografos.filter((f) => {
     const termoBusca = buscaAplicada.toLowerCase();
     const nome = (f.nome || '').toLowerCase();
     const cidade = (f.cidade || '').toLowerCase();
     const categoria = (f.categoria || '').toLowerCase();
+    const alvoCategoria = categoriaAtiva.toLowerCase();
 
     const atendeTermo =
+      !termoBusca ||
       nome.includes(termoBusca) ||
       cidade.includes(termoBusca) ||
       categoria.includes(termoBusca);
 
     const atendeCategoria =
-      categoriaAtiva === 'Todas' || categoria === categoriaAtiva.toLowerCase();
+      categoriaAtiva === 'Todas' ||
+      categoria === alvoCategoria ||
+      categoria.includes(alvoCategoria) ||
+      alvoCategoria.includes(categoria);
 
     return atendeTermo && atendeCategoria;
   });
+
   return (
     <div className="max-w-6xl mx-auto px-6 py-12 flex flex-col items-center">
       <span className="text-xs uppercase tracking-widest text-wine-primary bg-bg-secondary px-4 py-1.5 rounded-full border border-border-custom mb-6 font-medium">
@@ -78,7 +92,10 @@ useEffect(() => {
       </p>
 
       {/* Formulário de Pesquisa */}
-      <form onSubmit={handleSearch} className="w-full max-w-xl bg-bg-secondary p-3 rounded-xl border border-border-custom flex gap-3 shadow-sm mb-8">
+      <form
+        onSubmit={handleSearch}
+        className="w-full max-w-xl bg-bg-secondary p-3 rounded-xl border border-border-custom flex gap-3 shadow-sm mb-8"
+      >
         <input
           type="text"
           value={termo}
@@ -127,39 +144,46 @@ useEffect(() => {
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-6">
-            {fotografosFiltrados.map((item) => (
-              <div
-                key={item.id}
-                className="bg-bg-secondary border border-border-custom rounded-xl overflow-hidden hover:border-wine-primary transition-all flex flex-col md:flex-row"
-              >
-                <img
-                  src={item.imagem}
-                  alt={item.nome}
-                  className="w-full md:w-44 h-48 object-cover"
-                />
-                <div className="p-5 flex-1 flex flex-col justify-between">
-                  <div>
-                    <div className="flex justify-between items-start gap-2 mb-1">
-                      <h3 className="text-lg font-semibold text-text-main">{item.nome}</h3>
-                      <span className="text-xs bg-bg-main border border-border-custom px-2 py-1 rounded text-wine-primary">
-                        {item.categoria}
-                      </span>
+            {fotografosFiltrados.map((item, idx) => {
+              const identificador = item.id || item.email;
+              const resumo = item.descricao || item.sobre || '';
+
+              return (
+                <div
+                  key={identificador || idx}
+                  className="bg-bg-secondary border border-border-custom rounded-xl overflow-hidden hover:border-wine-primary transition-all flex flex-col md:flex-row"
+                >
+                  <img
+                    src={item.imagem}
+                    alt={item.nome}
+                    className="w-full md:w-44 h-48 object-cover"
+                  />
+                  <div className="p-5 flex-1 flex flex-col justify-between">
+                    <div>
+                      <div className="flex justify-between items-start gap-2 mb-1">
+                        <h3 className="text-lg font-semibold text-text-main">{item.nome}</h3>
+                        <span className="text-xs bg-bg-main border border-border-custom px-2 py-1 rounded text-wine-primary">
+                          {item.categoria}
+                        </span>
+                      </div>
+                      <p className="text-xs text-text-secondary mb-2">{item.cidade}</p>
+                      <p className="text-xs text-text-secondary line-clamp-2 mb-3">{resumo}</p>
                     </div>
-                    <p className="text-xs text-text-secondary mb-2">{item.cidade}</p>
-                    <p className="text-xs text-text-secondary line-clamp-2 mb-3">{item.descricao}</p>
-                  </div>
-                  <div className="flex justify-between items-center border-t border-border-custom pt-3 mt-2">
-                    <span className="text-xs font-semibold text-wine-primary">{item.preco}</span>
-                    <Link
-                      to={`/portfolio/${encodeURIComponent(item.id)}`}
-                      className="text-xs bg-wine-primary hover:bg-wine-dark text-bg-main px-3 py-1.5 rounded transition-colors inline-block"
-                    >
-                      Ver Portfólio
-                    </Link>
+                    <div className="flex justify-between items-center border-t border-border-custom pt-3 mt-2">
+                      <span className="text-xs font-semibold text-wine-primary">{item.preco}</span>
+                      {identificador && (
+                        <Link
+                          to={`/portfolio/${encodeURIComponent(identificador)}`}
+                          className="text-xs bg-wine-primary hover:bg-wine-dark text-bg-main px-3 py-1.5 rounded transition-colors inline-block"
+                        >
+                          Ver Portfólio
+                        </Link>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

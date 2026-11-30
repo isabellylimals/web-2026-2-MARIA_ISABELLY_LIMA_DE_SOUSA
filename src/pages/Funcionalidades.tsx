@@ -12,7 +12,7 @@ interface UsuarioAdmin {
   preco?: string;
 }
 
-const API_ADMIN_URL = 'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/admin/usuarios';
+const API_ADMIN_URL = 'https://api.isabelly.soneca.web.ufersa.dev.br/admin/usuarios';
 
 export default function Funcionalidades() {
   const [usuarios, setUsuarios] = useState<UsuarioAdmin[]>([]);

@@ -40,7 +40,7 @@ const CATEGORIAS = ['Casamentos', 'Aniversários', 'Corporativo', 'Formaturas'];
 const SUGESTOES_PASTAS = ['Casamento na praia', 'Casamento no campo', 'Pré-wedding', 'Festa e recepção'];
 const TAMANHO_MAX_FOTO = 2 * 1024 * 1024; // 2 MB
 
-const API_BASE_URL = 'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com';
+const API_BASE_URL = 'https://api.isabelly.soneca.web.ufersa.dev.br';
 
 /* ---------- Ícones (SVG inline, sem emojis) ---------- */
 const Icone = ({ d, className = 'w-4 h-4' }: { d: string; className?: string }) => (
@@ -237,7 +237,8 @@ export default function PainelFotografo() {
     () => pastas.reduce((acc, p) => acc + p.fotos.length, 0),
     [pastas]
   );
-useEffect(() => {
+
+  useEffect(() => {
     const carregarOrcamentos = async () => {
       try {
         const sessao = await fetchAuthSession();

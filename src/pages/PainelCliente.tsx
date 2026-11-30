@@ -1,6 +1,8 @@
+
 import { useState, useEffect, useMemo, type FormEvent, type ChangeEvent } from 'react';
 import { fetchAuthSession } from 'aws-amplify/auth';
 import { enriquecerFotografo } from '../utils/enriquecerFotografo';
+
 interface Orcamento {
   id: string | number;
   fotografoNome: string;
@@ -19,6 +21,7 @@ type Filtro = 'Todos' | 'Pendente' | 'Respondido' | 'Confirmado' | 'Recusado';
 const FILTROS: Filtro[] = ['Todos', 'Pendente', 'Respondido', 'Confirmado', 'Recusado'];
 
 const TAMANHO_MAX_FOTO = 2 * 1024 * 1024; // 2 MB
+const API_BASE_URL = 'https://api.isabelly.soneca.web.ufersa.dev.br';
 
 /* ---------- Ícones (SVG inline, sem emojis) ---------- */
 const Icone = ({ d, className = 'w-4 h-4' }: { d: string; className?: string }) => (
@@ -93,14 +96,10 @@ const formatarData = (iso?: string) => {
   return partes.length === 3 ? `${partes[2]}/${partes[1]}/${partes[0]}` : iso;
 };
 
-
-
 const classeInput =
   'w-full bg-bg-main border border-border-custom rounded-lg px-3 py-2.5 text-sm text-text-main placeholder:text-text-secondary/60 focus:outline-none focus:border-wine-primary focus:ring-2 focus:ring-wine-primary/20 transition-colors disabled:opacity-60 disabled:cursor-not-allowed';
 
 export default function PainelCliente() {
-
-  
   const usuarioInicial = (() => {
     try {
       const sessaoStr = localStorage.getItem('usuarioLogado');
@@ -141,32 +140,26 @@ export default function PainelCliente() {
   const [contratandoId, setContratandoId] = useState<string | number | null>(null);
   const [fotosFotografos, setFotosFotografos] = useState<Record<string, string>>({});
 
-
-useEffect(() => {
+  useEffect(() => {
     const carregarOrcamentos = async () => {
       try {
         const sessao = await fetchAuthSession();
         const token = sessao.tokens?.idToken?.toString();
         if (!token) return;
 
-        const resposta = await fetch(
-          'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/orcamentos',
-          {
-            method: 'GET',
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-        );
+        const resposta = await fetch(`${API_BASE_URL}/orcamentos`, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
 
         if (resposta.ok) {
           const dados = await resposta.json();
           setOrcamentos(Array.isArray(dados) ? dados : []);
         }
 
-        const respFotografos = await fetch(
-          'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/fotografos'
-        );
+        const respFotografos = await fetch(`${API_BASE_URL}/fotografos`);
         if (respFotografos.ok) {
           const dadosF = await respFotografos.json();
           const listaF = Array.isArray(dadosF) ? dadosF : dadosF.fotografos || [];
@@ -201,7 +194,6 @@ useEffect(() => {
     carregarOrcamentos();
   }, []);
 
-
   // Fecha o modal de contratação com Esc
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -211,49 +203,42 @@ useEffect(() => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-
   useEffect(() => {
-  const carregarFotoPerfil = async () => {
-    try {
-      const sessao = await fetchAuthSession();
-      const token = sessao.tokens?.idToken?.toString();
+    const carregarFotoPerfil = async () => {
+      try {
+        const sessao = await fetchAuthSession();
+        const token = sessao.tokens?.idToken?.toString();
 
-      if (!token) {
-        console.error('Token de autenticação não encontrado.');
-        return;
-      }
+        if (!token) {
+          console.error('Token de autenticação não encontrado.');
+          return;
+        }
 
-      const resposta = await fetch(
-        'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/profile',
-        {
+        const resposta = await fetch(`${API_BASE_URL}/profile`, {
           method: 'GET',
           headers: {
             Authorization: `Bearer ${token}`,
           },
+        });
+
+        if (!resposta.ok) {
+          console.error(
+            'Não foi possível carregar a foto do perfil.',
+            resposta.status
+          );
+          return;
         }
-      );
 
-      if (!resposta.ok) {
-        console.error(
-          'Não foi possível carregar a foto do perfil.',
-          resposta.status
-        );
-        return;
+        const blob = await resposta.blob();
+        const foto = URL.createObjectURL(blob);
+        setFotoPerfil(foto);
+      } catch (erro) {
+        console.error('Erro ao carregar foto do perfil:', erro);
       }
+    };
 
-    
-      const blob = await resposta.blob();
-
-      const foto = URL.createObjectURL(blob);
-
-      setFotoPerfil(foto);
-    } catch (erro) {
-      console.error('Erro ao carregar foto do perfil:', erro);
-    }
-  };
-
-  carregarFotoPerfil();
-}, []);
+    carregarFotoPerfil();
+  }, []);
 
   const contagem = useMemo(() => {
     const base: Record<string, number> = { Todos: orcamentos.length };
@@ -308,27 +293,20 @@ useEffect(() => {
     setModoEdicao(false);
   };
 
-const handleSalvarPerfil = async (e: FormEvent) => {
+  const handleSalvarPerfil = async (e: FormEvent) => {
+    e.preventDefault();
 
-  console.log('### handleSalvarPerfil FOI EXECUTADO ###');
-  e.preventDefault();
+    try {
+      const sessao = await fetchAuthSession();
+      const token = sessao.tokens?.idToken?.toString();
 
-  try {
-    const sessao = await fetchAuthSession();
+      if (!token) {
+        mostrarSucesso('Sessão expirada. Faça login novamente.');
+        return;
+      }
 
-    const token = sessao.tokens?.idToken?.toString();
-
-    if (!token) {
-      mostrarSucesso('Sessão expirada. Faça login novamente.');
-      return;
-    }
-    console.log("TOKEN ENVIADO:", token);
-    const resposta = await fetch(
-      'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/profile',
-      
-      {
+      const resposta = await fetch(`${API_BASE_URL}/profile`, {
         method: 'PUT',
-        
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
@@ -341,51 +319,44 @@ const handleSalvarPerfil = async (e: FormEvent) => {
           categoria: categoriaInteresse,
           fotoBase64: fotoPerfil || null,
         }),
+      });
+
+      const dados = await resposta.json();
+
+      if (!resposta.ok) {
+        throw new Error(
+          dados.message || 'Não foi possível atualizar o perfil.'
+        );
       }
-    );
 
-    const dados = await resposta.json();
+      const usuarioAtualizado = {
+        ...usuarioInicial,
+        nome,
+        email,
+        telefone,
+        cidade,
+        categoriaInteresse,
+        fotoPerfil,
+      };
 
-    console.log('Resposta do PUT /profile:', dados);
+      localStorage.setItem(
+        'usuarioLogado',
+        JSON.stringify(usuarioAtualizado)
+      );
 
-    if (!resposta.ok) {
-      throw new Error(
-        dados.message || 'Não foi possível atualizar o perfil.'
+      setModoEdicao(false);
+      mostrarSucesso('Perfil atualizado com sucesso.');
+    } catch (erro) {
+      console.error('Erro ao atualizar o perfil:', erro);
+      mostrarSucesso(
+        erro instanceof Error
+          ? erro.message
+          : 'Não foi possível atualizar o perfil.'
       );
     }
+  };
 
-    const usuarioAtualizado = {
-      ...usuarioInicial,
-      nome,
-      email,
-      telefone,
-      cidade,
-      categoriaInteresse,
-      fotoPerfil,
-    };
-
-    localStorage.setItem(
-      'usuarioLogado',
-      JSON.stringify(usuarioAtualizado)
-    );
-
-    setModoEdicao(false);
-
-    mostrarSucesso('Perfil atualizado com sucesso.');
-
-  } catch (erro) {
-
-    console.error('Erro ao atualizar o perfil:', erro);
-
-    mostrarSucesso(
-      erro instanceof Error
-        ? erro.message
-        : 'Não foi possível atualizar o perfil.'
-    );
-  }
-};
-
-const handleConfirmarContratacao = async () => {
+  const handleConfirmarContratacao = async () => {
     if (contratandoId === null) return;
 
     try {
@@ -393,20 +364,17 @@ const handleConfirmarContratacao = async () => {
       const token = sessao.tokens?.idToken?.toString();
       if (!token) return;
 
-      const resposta = await fetch(
-        'https://z5v4xcdjhj.execute-api.us-east-1.amazonaws.com/orcamentos',
-        {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            id: contratandoId,
-            status: 'Confirmado',
-          }),
-        }
-      );
+      const resposta = await fetch(`${API_BASE_URL}/orcamentos`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: contratandoId,
+          status: 'Confirmado',
+        }),
+      });
 
       if (!resposta.ok) {
         throw new Error('Não foi possível confirmar a contratação.');
@@ -424,6 +392,7 @@ const handleConfirmarContratacao = async () => {
       mostrarSucesso('Erro ao confirmar contratação. Tente novamente.');
     }
   };
+
   const resumo = [
     { rotulo: 'Pedidos enviados', valor: contagem.Todos || 0, cor: 'text-text-main' },
     { rotulo: 'Aguardando resposta', valor: contagem.Pendente || 0, cor: 'text-yellow-500' },
@@ -592,30 +561,30 @@ const handleConfirmarContratacao = async () => {
                   <div className="p-5 sm:p-6 flex flex-col md:flex-row justify-between gap-6">
                     <div className="space-y-4 flex-1 min-w-0">
                       <div className="flex items-start gap-3">
-                          {(() => {
-                            const fotoUrl =
-                              fotosFotografos[(item.fotografoNome || '').toLowerCase()] ||
-                              enriquecerFotografo(
-                                {
-                                  nome: item.fotografoNome,
-                                  categoria: item.tipoEvento,
-                                  cidade: item.local,
-                                },
-                                0
-                              ).imagem;
+                        {(() => {
+                          const fotoUrl =
+                            fotosFotografos[(item.fotografoNome || '').toLowerCase()] ||
+                            enriquecerFotografo(
+                              {
+                                nome: item.fotografoNome,
+                                categoria: item.tipoEvento,
+                                cidade: item.local,
+                              },
+                              0
+                            ).imagem;
 
-                            return fotoUrl ? (
-                              <img
-                                src={fotoUrl}
-                                alt={item.fotografoNome}
-                                className="w-10 h-10 rounded-full object-cover border border-border-custom shrink-0"
-                              />
-                            ) : (
-                              <span className="w-10 h-10 rounded-full bg-wine-primary/10 border border-wine-primary/30 text-wine-primary text-sm font-semibold flex items-center justify-center shrink-0">
-                                {(item.fotografoNome || 'F').charAt(0).toUpperCase()}
-                              </span>
-                            );
-                          })()}                        
+                          return fotoUrl ? (
+                            <img
+                              src={fotoUrl}
+                              alt={item.fotografoNome}
+                              className="w-10 h-10 rounded-full object-cover border border-border-custom shrink-0"
+                            />
+                          ) : (
+                            <span className="w-10 h-10 rounded-full bg-wine-primary/10 border border-wine-primary/30 text-wine-primary text-sm font-semibold flex items-center justify-center shrink-0">
+                              {(item.fotografoNome || 'F').charAt(0).toUpperCase()}
+                            </span>
+                          );
+                        })()}
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <h3 className="text-base font-semibold text-text-main truncate">
